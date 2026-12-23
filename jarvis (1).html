@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis</title>
+<style>
+body{margin:0;min-height:100vh;background:#071a2b;color:#e8f4ff;font:17px/1.5 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:24px;box-sizing:border-box}
+h1{font-weight:300;margin:0 0 24px}
+#orb{width:150px;height:150px;border-radius:50%;border:6px double #3a5670;transition:.3s}
+.on #orb{border-color:#5ad1ff;box-shadow:0 0 30px #5ad1ff66}
+.awake #orb{background:#5ad1ff;transform:scale(1.08)}
+#status{text-align:center}
+#log{width:100%;max-width:480px}
+#log p{border-bottom:1px solid #23405a;padding:8px 0;margin:0}
+</style>
+</head>
+<body>
+<h1>Jarvis</h1>
+<div id="orb"></div>
+<p id="status">Starting…</p>
+<div id="log" aria-live="polite"></div>
+<script>
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const status = document.getElementById('status'), log = document.getElementById('log');
+const say = t => status.textContent = t;
+let rec, speaking = false, awakeUntil = 0, blocked = false;
+
+function add(t){ const p=document.createElement('p'); p.textContent=t; log.prepend(p); }
+
+function speak(t){
+  add('Jarvis: ' + t);
+  speaking = true; rec.abort();
+  const u = new SpeechSynthesisUtterance(t);
+  u.lang = 'en-IN';
+  u.onend = u.onerror = () => { speaking = false; awakeUntil = Date.now()+8000; start(); };
+  speechSynthesis.speak(u);
+}
+
+function open_(url, name){
+  speak('Opening ' + name);
+  setTimeout(() => location.href = url, 1500);
+}
+
+async function handle(c){
+  add('You: ' + c);
+  if(/\btime\b/.test(c)) return speak('It is ' + new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}));
+  if(/\b(date|day)\b/.test(c)) return speak('Today is ' + new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'}));
+  if(/battery/.test(c) && navigator.getBattery){ const b = await navigator.getBattery(); return speak('Battery is ' + Math.round(b.level*100) + ' percent'); }
+  let m;
+  if((m = c.match(/^call ([\d\s+]{5,})$/))) return open_('tel:' + m[1].replace(/\s/g,''), 'the dialer');
+  if(/youtube/.test(c)) return open_('https://m.youtube.com/results?search_query=' + encodeURIComponent(c.replace(/open|play|on youtube|youtube/g,'').trim()), 'YouTube');
+  if(/whatsapp/.test(c)) return open_('https://wa.me/', 'WhatsApp');
+  if((m = c.match(/^(search|google)( for)? (.+)/))) return open_('https://www.google.com/search?q=' + encodeURIComponent(m[3]), 'search results');
+  if((m = c.match(/(\d+(?:\.\d+)?) ?(plus|\+|minus|-|into|times|x|divided by|\/) ?(\d+(?:\.\d+)?)/))){
+    const a=+m[1], b=+m[3], o=m[2];
+    const r = /plus|\+/.test(o)?a+b : /minus|-/.test(o)?a-b : /divided|\//.test(o)?a/b : a*b;
+    return speak('The answer is ' + +r.toFixed(4));
+  }
+  if(/hello|hi\b/.test(c)) return speak('Hello, how can I help?');
+  speak('Sorry, I do not know that command yet');
+}
+
+function start(){ if(!blocked && !speaking){ try{ rec.start(); }catch(e){} } }
+
+if(!SR){ say('This browser has no voice recognition. Open this page in Chrome.'); }
+else{
+  rec = new SR();
+  rec.lang = 'en-IN'; rec.continuous = true;
+  rec.onstart = () => { document.body.classList.add('on'); say('Say “Jarvis”, then your command'); };
+  rec.onresult = e => {
+    const text = e.results[e.results.length-1][0].transcript.toLowerCase().trim();
+    const wake = text.match(/\b(jarvis|jarvi|service)\b[,.]?\s*(.*)/);
+    if(wake){ awakeUntil = Date.now()+8000; wake[2] ? handle(wake[2]) : speak('Yes?'); }
+    else if(Date.now() < awakeUntil){ awakeUntil = 0; handle(text); }
+  };
+  rec.onerror = e => {
+    if(e.error==='not-allowed' || e.error==='service-not-allowed'){ blocked = true; say('Microphone is blocked. Allow it in the site settings, then reload.'); }
+    else if(e.error==='network') say('Voice recognition needs internet on this phone.');
+  };
+  rec.onend = () => { document.body.classList.remove('on'); setTimeout(start, 400); };
+  setInterval(() => document.body.classList.toggle('awake', Date.now() < awakeUntil), 300);
+  navigator.wakeLock?.request('screen').catch(()=>{});
+  start();
+}
+</script>
+</body>
+</html>
